@@ -2,9 +2,10 @@ import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import toast from 'react-hot-toast'
-import { ArrowLeft, Users, Clock, Flame, CheckCircle, Crown, TrendingUp, Plus } from 'lucide-react'
+import { ArrowLeft, Users, Clock, Flame, CheckCircle, Crown, TrendingUp, Plus, CreditCard } from 'lucide-react'
 import Navbar from '../components/shared/Navbar'
 import CountdownTimer from '../components/shared/CountdownTimer'
+import AIAssistant from '../components/shared/AIAssistant'
 import { useAuth } from '../context/AuthContext'
 import { useSocket } from '../context/SocketContext'
 import { formatCurrency, formatDate, CATEGORY_COLORS } from '../utils/format'
@@ -31,7 +32,6 @@ export default function AuctionDetailPage() {
       .finally(() => setLoading(false))
   }, [id, navigate])
 
-  // Real-time bid updates
   useEffect(() => {
     if (!socket || !auction) return
     const onBid = (data) => {
@@ -51,7 +51,11 @@ export default function AuctionDetailPage() {
     const onEnded = (data) => {
       if (data.auctionId !== id) return
       setAuction(prev => ({ ...prev, status: 'ended', winner: data.winner, currentPrice: data.finalPrice }))
-      toast.success(data.winner === user?.username ? '🏆 You won this auction!' : `Auction ended. Winner: ${data.winner || 'No winner'}`)
+      if (data.winner === user?.username) {
+        toast.success('🏆 You won! Click "Pay Now" to complete your purchase.')
+      } else {
+        toast(`Auction ended. Winner: ${data.winner || 'No winner'}`)
+      }
     }
     socket.on('bid:new', onBid)
     socket.on('auction:ended', onEnded)
@@ -62,8 +66,7 @@ export default function AuctionDetailPage() {
     if (!user) { toast.error('Please login to bid'); navigate('/login'); return }
     const amount = parseFloat(bidAmount)
     if (isNaN(amount) || amount <= auction.currentPrice) {
-      toast.error(`Bid must be higher than ${formatCurrency(auction.currentPrice)}`)
-      return
+      toast.error(`Bid must be higher than ${formatCurrency(auction.currentPrice)}`); return
     }
     setPlacing(true)
     try {
@@ -86,7 +89,6 @@ export default function AuctionDetailPage() {
       <div className="w-10 h-10 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
     </div>
   )
-
   if (!auction) return null
 
   const gradient = CATEGORY_COLORS[auction.category] || 'from-purple-600 to-violet-600'
@@ -98,21 +100,17 @@ export default function AuctionDetailPage() {
     <div className="min-h-screen bg-[#0f0a1a]">
       <Navbar />
       <div className="max-w-6xl mx-auto px-4 pt-24 pb-12">
-        {/* Back */}
         <button onClick={() => navigate('/auctions')} className="flex items-center gap-2 text-white/50 hover:text-white transition-colors mb-6 text-sm">
           <ArrowLeft className="w-4 h-4" /> Back to Auctions
         </button>
 
         <div className="grid lg:grid-cols-5 gap-8">
-          {/* Left: Image + Info */}
+          {/* Left */}
           <div className="lg:col-span-3 space-y-6">
-            {/* Image */}
             <div className={`relative rounded-2xl overflow-hidden h-72 bg-gradient-to-br ${gradient} flex items-center justify-center`}>
-              {auction.imageUrl ? (
-                <img src={auction.imageUrl} alt={auction.title} className="w-full h-full object-cover" />
-              ) : (
-                <span className="text-9xl">{auction.emoji}</span>
-              )}
+              {auction.imageUrl
+                ? <img src={auction.imageUrl} alt={auction.title} className="w-full h-full object-cover" />
+                : <span className="text-9xl">{auction.emoji}</span>}
               <div className="absolute top-4 left-4 flex gap-2">
                 {auction.isFeatured && <span className="badge-featured"><Flame className="w-3 h-3" /> Featured</span>}
                 <span className={`badge ${auction.status === 'active' ? 'badge-active' : auction.status === 'ended' ? 'badge-ended' : 'badge-cancelled'}`}>
@@ -121,7 +119,6 @@ export default function AuctionDetailPage() {
               </div>
             </div>
 
-            {/* Details */}
             <div className="glass-panel">
               <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div>
@@ -138,9 +135,7 @@ export default function AuctionDetailPage() {
                   </div>
                 )}
               </div>
-
               <p className="text-white/60 mt-4 leading-relaxed">{auction.description || 'No description provided.'}</p>
-
               {auction.highlights?.length > 0 && (
                 <div className="mt-4">
                   <h3 className="text-sm font-semibold text-white mb-2">Highlights</h3>
@@ -153,7 +148,6 @@ export default function AuctionDetailPage() {
                   </ul>
                 </div>
               )}
-
               <div className="mt-6 grid grid-cols-2 gap-4 pt-4 border-t border-white/10">
                 <div>
                   <p className="text-xs text-white/40">Starting Price</p>
@@ -205,7 +199,6 @@ export default function AuctionDetailPage() {
 
           {/* Right: Bidding Panel */}
           <div className="lg:col-span-2 space-y-4">
-            {/* Current price */}
             <div className={`glass-panel text-center transition-all ${bidFlash ? 'bid-flash' : ''}`}>
               <p className="text-white/50 text-sm">Current Bid</p>
               <p className="text-4xl font-black text-amber-400 my-2">{formatCurrency(auction.currentPrice)}</p>
@@ -218,7 +211,6 @@ export default function AuctionDetailPage() {
               )}
             </div>
 
-            {/* Countdown */}
             <div className="glass-panel text-center">
               <div className="flex items-center justify-center gap-2 text-white/50 text-sm mb-3">
                 <Clock className="w-4 h-4" /> Time Remaining
@@ -226,21 +218,51 @@ export default function AuctionDetailPage() {
               <CountdownTimer endsAt={auction.endsAt} />
             </div>
 
-            {/* Winner badge */}
-            {auction.status === 'ended' && isWinner && (
-              <div className="glass-panel text-center border-amber-500/40 bg-amber-500/10">
-                <div className="text-4xl mb-2">🏆</div>
-                <p className="text-amber-400 font-bold text-lg">You Won!</p>
-                <p className="text-white/50 text-sm">Congratulations on winning this auction</p>
+            {/* Winner panel — shows Pay Now OR Already Paid depending on isPaid */}
+            {auction.status === 'ended' && isWinner && !auction.isPaid && (
+              <div className="glass-panel text-center border-amber-500/40 bg-amber-500/5 space-y-4">
+                <div className="text-4xl">🏆</div>
+                <div>
+                  <p className="text-amber-400 font-bold text-lg">You Won!</p>
+                  <p className="text-white/50 text-sm mt-1">Complete your purchase below</p>
+                </div>
+                <button
+                  onClick={() => navigate(`/auctions/${id}/pay`)}
+                  className="btn-gold w-full flex items-center justify-center gap-2 text-base py-3"
+                >
+                  <CreditCard className="w-5 h-5" /> Pay Now & Claim Item
+                </button>
+                <p className="text-white/30 text-xs">Secure payment · Simulated checkout</p>
+              </div>
+            )}
+            {auction.status === 'ended' && isWinner && auction.isPaid && (
+              <div className="glass-panel text-center border-emerald-500/30 bg-emerald-500/5 space-y-3">
+                <div className="text-4xl">✅</div>
+                <div>
+                  <p className="text-emerald-400 font-bold text-lg">Payment Complete</p>
+                  <p className="text-white/50 text-sm mt-1">Order ID: <span className="font-mono text-white">{auction.paymentId}</span></p>
+                </div>
+                <button
+                  onClick={() => navigate(`/auctions/${id}/pay`)}
+                  className="btn-secondary w-full text-sm"
+                >
+                  View Order Confirmation
+                </button>
               </div>
             )}
 
-            {/* Bid input */}
+            {/* Ended — not winner */}
+            {auction.status === 'ended' && !isWinner && auction.winner && (
+              <div className="glass-panel text-center border-slate-500/30">
+                <p className="text-white/50 text-sm">This auction has ended</p>
+                <p className="text-white/30 text-xs mt-1">Winner: {auction.winner}</p>
+              </div>
+            )}
+
+            {/* Active — bid input */}
             {auction.status === 'active' && (
               <div className="glass-panel space-y-4">
                 <h3 className="font-semibold text-white">Place Your Bid</h3>
-
-                {/* Quick bid buttons */}
                 <div>
                   <p className="text-xs text-white/40 mb-2">Quick increments</p>
                   <div className="grid grid-cols-3 gap-2">
@@ -250,12 +272,11 @@ export default function AuctionDetailPage() {
                         onClick={() => quickBid(inc)}
                         className="bg-white/5 hover:bg-purple-600/30 border border-white/10 hover:border-purple-500/50 text-white/70 hover:text-white text-xs py-2 rounded-lg transition-all flex items-center justify-center gap-1"
                       >
-                        <Plus className="w-3 h-3" />{inc >= 1000 ? `${inc/1000}K` : inc}
+                        <Plus className="w-3 h-3" />{inc >= 1000 ? `${inc / 1000}K` : inc}
                       </button>
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="text-xs text-white/40 mb-1 block">Your bid amount (₹)</label>
                   <input
@@ -268,23 +289,20 @@ export default function AuctionDetailPage() {
                   />
                   <p className="text-xs text-white/30 mt-1">Minimum bid: {formatCurrency(minBid)}</p>
                 </div>
-
-                {!user ? (
-                  <button onClick={() => navigate('/login')} className="btn-primary w-full">Login to Bid</button>
-                ) : (
-                  <button
-                    onClick={placeBid}
-                    disabled={placing}
-                    className="btn-gold w-full flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {placing ? <><div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" /> Placing...</> : '🔨 Place Bid'}
-                  </button>
-                )}
+                {!user
+                  ? <button onClick={() => navigate('/login')} className="btn-primary w-full">Login to Bid</button>
+                  : <button onClick={placeBid} disabled={placing} className="btn-gold w-full flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                      {placing ? <><div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" /> Placing...</> : '🔨 Place Bid'}
+                    </button>
+                }
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {/* FIX 4: AI Assistant — floats on every auction page, aware of this auction */}
+      <AIAssistant auction={auction} />
     </div>
   )
 }

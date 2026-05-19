@@ -9,6 +9,21 @@
     background: #0f0a1a;
     color: #f1f5f9;
   }
+
+  /* FIX 1: Select dropdowns — options must have explicit dark bg + white text */
+  select {
+    color: #f1f5f9;
+    background-color: #1e1133;
+  }
+  select option {
+    background-color: #1e1133;
+    color: #f1f5f9;
+  }
+  select option:checked,
+  select option:hover {
+    background-color: #7c3aed;
+    color: #ffffff;
+  }
 }
 
 @layer components {
@@ -29,6 +44,8 @@
   }
   .input-field {
     @apply w-full bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all;
+    background-color: rgba(255,255,255,0.07);
+    color: #f1f5f9;
   }
   .badge {
     @apply inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full;
@@ -70,3 +87,21 @@
   100% { background: transparent; }
 }
 .bid-flash { animation: bidFlash 1s ease-out; }
+
+/* AI Chat bubble */
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.chat-appear { animation: slideUp 0.25s ease-out; }
+
+/* Payment page shimmer */
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position:  200% 0; }
+}
+.shimmer {
+  background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.10) 50%, rgba(255,255,255,0.03) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}

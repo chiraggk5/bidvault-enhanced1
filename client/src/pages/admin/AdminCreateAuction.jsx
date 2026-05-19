@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import axios from 'axios'
 import toast from 'react-hot-toast'
-import { ArrowLeft, Plus, X, Save } from 'lucide-react'
+import { ArrowLeft, Plus, X, Save, Sparkles } from 'lucide-react'
 import { CATEGORIES } from '../../utils/format'
 
 const DEFAULT = {
@@ -18,10 +18,11 @@ export default function AdminCreateAuction() {
   const [form, setForm] = useState(DEFAULT)
   const [highlight, setHighlight] = useState('')
   const [saving, setSaving] = useState(false)
+  const [aiLoading, setAiLoading] = useState(false)
 
   useEffect(() => {
     if (isEdit) {
-      axios.get(`/api/admin/auctions`).then(r => {
+      axios.get('/api/admin/auctions').then(r => {
         const a = r.data.find(x => x._id === id)
         if (a) {
           const endsAt = new Date(a.endsAt).toISOString().slice(0, 16)
@@ -43,11 +44,32 @@ export default function AdminCreateAuction() {
     setForm(p => ({ ...p, highlights: p.highlights.filter((_, idx) => idx !== i) }))
   }
 
+  // AI-generate description from title
+  const generateDescription = async () => {
+    if (!form.title) { toast.error('Enter a title first'); return }
+    setAiLoading(true)
+    try {
+      const r = await axios.post('/api/ai/describe', { title: form.title, category: form.category })
+      const { description, highlights } = r.data
+      setForm(p => ({
+        ...p,
+        description: description || p.description,
+        highlights: highlights?.length ? highlights : p.highlights
+      }))
+      toast.success('AI description generated!')
+    } catch {
+      toast.error('AI generation failed — check server logs')
+    } finally {
+      setAiLoading(false)
+    }
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!form.title || !form.category || !form.startingPrice || !form.endsAt) {
       toast.error('Please fill all required fields'); return
     }
+    // FIX 2: No minimum time restriction — allow any future time
     if (new Date(form.endsAt) <= new Date()) {
       toast.error('End time must be in the future'); return
     }
@@ -73,8 +95,6 @@ export default function AdminCreateAuction() {
     }
   }
 
-  const selectedCat = CATEGORIES.find(c => c.label === form.category)
-
   return (
     <div className="p-8 max-w-3xl">
       <button onClick={() => navigate('/admin/auctions')} className="flex items-center gap-2 text-white/50 hover:text-white mb-6 text-sm transition-colors">
@@ -94,7 +114,19 @@ export default function AdminCreateAuction() {
           </div>
 
           <div>
-            <label className="text-sm text-white/60 block mb-1">Description</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-sm text-white/60">Description</label>
+              <button
+                type="button"
+                onClick={generateDescription}
+                disabled={aiLoading}
+                className="flex items-center gap-1.5 text-xs bg-purple-600/30 hover:bg-purple-600/50 border border-purple-500/40 text-purple-300 px-3 py-1.5 rounded-lg transition-all disabled:opacity-50"
+              >
+                {aiLoading
+                  ? <><div className="w-3 h-3 border border-purple-400/50 border-t-purple-300 rounded-full animate-spin" /> Generating...</>
+                  : <><Sparkles className="w-3 h-3" /> AI Generate</>}
+              </button>
+            </div>
             <textarea
               value={form.description}
               onChange={e => set('description', e.target.value)}
@@ -139,9 +171,23 @@ export default function AdminCreateAuction() {
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <label className="text-sm text-white/60 block mb-1">Category <span className="text-red-400">*</span></label>
-              <select required value={form.category} onChange={e => { set('category', e.target.value); const cat = CATEGORIES.find(c => c.label === e.target.value); if (cat) set('emoji', cat.emoji) }} className="input-field cursor-pointer">
-                <option value="">Select category</option>
-                {CATEGORIES.map(c => <option key={c.label} value={c.label}>{c.emoji} {c.label}</option>)}
+              <select
+                required
+                value={form.category}
+                onChange={e => {
+                  set('category', e.target.value)
+                  const cat = CATEGORIES.find(c => c.label === e.target.value)
+                  if (cat) set('emoji', cat.emoji)
+                }}
+                className="input-field cursor-pointer"
+                style={{ backgroundColor: '#1e1133', color: '#f1f5f9' }}
+              >
+                <option value="" style={{ backgroundColor: '#1e1133', color: '#f1f5f9' }}>Select category</option>
+                {CATEGORIES.map(c => (
+                  <option key={c.label} value={c.label} style={{ backgroundColor: '#1e1133', color: '#f1f5f9' }}>
+                    {c.emoji} {c.label}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -180,13 +226,18 @@ export default function AdminCreateAuction() {
           </div>
 
           <div>
-            <label className="text-sm text-white/60 block mb-1">Auction End Date & Time <span className="text-red-400">*</span></label>
+            <label className="text-sm text-white/60 block mb-1">
+              Auction End Date & Time <span className="text-red-400">*</span>
+              <span className="text-white/30 text-xs ml-2">(any future time — even a few minutes)</span>
+            </label>
+            {/* FIX 2: No min restriction — removed min attribute entirely */}
             <input
-              type="datetime-local" required
+              type="datetime-local"
+              required
               value={form.endsAt}
-              min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
               onChange={e => set('endsAt', e.target.value)}
               className="input-field"
+              style={{ colorScheme: 'dark' }}
             />
           </div>
         </div>
@@ -194,7 +245,9 @@ export default function AdminCreateAuction() {
         {/* Submit */}
         <div className="flex gap-3">
           <button type="submit" disabled={saving} className="btn-primary flex items-center gap-2 disabled:opacity-50">
-            {saving ? <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Saving...</> : <><Save className="w-4 h-4" /> {isEdit ? 'Update Auction' : 'Create Auction'}</>}
+            {saving
+              ? <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Saving...</>
+              : <><Save className="w-4 h-4" /> {isEdit ? 'Update Auction' : 'Create Auction'}</>}
           </button>
           <button type="button" onClick={() => navigate('/admin/auctions')} className="btn-secondary">Cancel</button>
         </div>

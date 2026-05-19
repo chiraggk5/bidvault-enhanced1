@@ -117,6 +117,8 @@ export default function DashboardPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-medium text-white group-hover:text-purple-300 transition-colors truncate">{bid.title}</h3>
                     {bid.isWinner && <span className="badge-featured text-xs"><Crown className="w-3 h-3" /> Won</span>}
+                    {bid.isWinner && bid.isPaid && <span className="badge bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs">✓ Paid</span>}
+                    {bid.isWinner && !bid.isPaid && bid.status === 'ended' && <span className="badge bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs">Payment Pending</span>}
                     {bid.isLeading && bid.status === 'active' && <span className="badge-active text-xs"><CheckCircle className="w-3 h-3" /> Leading</span>}
                     <span className={`badge text-xs ${bid.status === 'active' ? 'badge-active' : bid.status === 'ended' ? 'badge-ended' : 'badge-cancelled'}`}>
                       {bid.status}

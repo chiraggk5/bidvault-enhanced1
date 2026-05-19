@@ -19,7 +19,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET /api/auctions/all — all auctions (active, ended, cancelled)
+// GET /api/auctions/all
 router.get('/all', async (req, res) => {
   try {
     const auctions = await Auction.find().sort({ createdAt: -1 });
@@ -41,7 +41,7 @@ router.get('/stats/leaderboard', async (req, res) => {
   }
 });
 
-// GET /api/auctions/my/bids — bids made by current user
+// GET /api/auctions/my/bids
 router.get('/my/bids', auth, async (req, res) => {
   try {
     const auctions = await Auction.find({ 'bids.user': req.user._id }).sort({ createdAt: -1 });
@@ -59,7 +59,9 @@ router.get('/my/bids', auth, async (req, res) => {
         status: a.status,
         endsAt: a.endsAt,
         isWinner: a.winner === req.user.username,
-        isLeading: a.leadingBidder === req.user.username
+        isLeading: a.leadingBidder === req.user.username,
+        isPaid: a.isPaid,
+        paidAt: a.paidAt
       };
     });
     res.json(result);
@@ -101,9 +103,7 @@ router.post('/:id/bid', auth, async (req, res) => {
     auction.bidCount = auction.bids.length;
     await auction.save();
 
-    await User.findByIdAndUpdate(req.user._id, {
-      $inc: { totalBids: 1 }
-    });
+    await User.findByIdAndUpdate(req.user._id, { $inc: { totalBids: 1 } });
 
     const io = req.app.get('io');
     io.emit('bid:new', {
@@ -119,6 +119,39 @@ router.post('/:id/bid', auth, async (req, res) => {
     res.json({ success: true, auction });
   } catch (err) {
     res.status(500).json({ error: 'Failed to place bid', details: err.message });
+  }
+});
+
+// POST /api/auctions/:id/complete-payment
+// Called by PaymentPage after simulated payment succeeds.
+// Marks the auction as paid so Pay Now button is never shown again.
+router.post('/:id/complete-payment', auth, async (req, res) => {
+  try {
+    console.log('POST /api/auctions/' + req.params.id + '/complete-payment called by', req.user?.username || 'unknown')
+    console.log('Body:', req.body)
+    const { paymentId, paymentMethod } = req.body;
+    const auction = await Auction.findById(req.params.id);
+
+    if (!auction) return res.status(404).json({ error: 'Auction not found' });
+    if (auction.status !== 'ended') return res.status(400).json({ error: 'Auction has not ended yet' });
+    if (auction.winner !== req.user.username) return res.status(403).json({ error: 'You did not win this auction' });
+    if (auction.isPaid) return res.status(409).json({ error: 'Payment already recorded', paymentId: auction.paymentId });
+
+    auction.isPaid = true;
+    auction.paymentId = paymentId || ('BV' + Date.now().toString().slice(-8).toUpperCase());
+    auction.paymentMethod = paymentMethod || 'unknown';
+    auction.paidAt = new Date();
+    await auction.save();
+
+    res.json({
+      success: true,
+      paymentId: auction.paymentId,
+      paidAt: auction.paidAt,
+      title: auction.title,
+      amount: auction.currentPrice
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to record payment', details: err.message });
   }
 });
 

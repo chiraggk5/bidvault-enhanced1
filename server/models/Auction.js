@@ -26,6 +26,11 @@ const auctionSchema = new mongoose.Schema({
   status: { type: String, enum: ['active', 'ended', 'cancelled'], default: 'active' },
   winner: { type: String, default: null },
   winnerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  // Payment tracking — prevents the pay-again loop
+  isPaid: { type: Boolean, default: false },
+  paymentId: { type: String, default: null },   // order ID generated on the client
+  paymentMethod: { type: String, default: null },
+  paidAt: { type: Date, default: null },
   createdAt: { type: Date, default: Date.now }
 });
 

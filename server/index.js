@@ -9,30 +9,31 @@ const path = require('path');
 const authRoutes = require('./routes/auth');
 const auctionRoutes = require('./routes/auctions');
 const adminRoutes = require('./routes/admin');
+const aiRoutes = require('./routes/ai');
 const Auction = require('./models/Auction');
 const User = require('./models/User');
-const { ensureAdminUser, logAdminBootstrapResult } = require('./utils/adminBootstrap');
+const { getRandomRespawnAuction } = require('./auctionTemplates');
 
 const mongoUri = process.env.MONGODB_URI || process.env.MONGO_URI;
 const FRONTEND_URL = process.env.FRONTEND_URL || '';
 
-// Build allowed origins list
 const allowedOrigins = ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:5000'];
 if (FRONTEND_URL) allowedOrigins.push(FRONTEND_URL);
 
 const corsOptions = {
   origin: function (origin, callback) {
-    // Allow requests with no origin (curl, mobile apps) or from allowed list
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      callback(null, true); // permissive for now; tighten after confirming deployment URL
-    }
+    if (!origin || allowedOrigins.includes(origin)) callback(null, true);
+    else callback(null, true); // permissive; tighten after confirming deployment URL
   },
   credentials: true
 };
 
 const app = express();
+// Simple request logger to help debug 404s from the client
+app.use((req, res, next) => {
+  console.log('HTTP', req.method, req.originalUrl);
+  next();
+});
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
@@ -41,7 +42,6 @@ const io = new Server(server, {
 
 app.set('io', io);
 
-// ─── MIDDLEWARE ───
 app.use(cors(corsOptions));
 app.use(express.json());
 
@@ -49,8 +49,9 @@ app.use(express.json());
 app.use('/api/auth', authRoutes);
 app.use('/api/auctions', auctionRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/ai', aiRoutes);   // FIX 4: AI assistant
 
-// ─── SERVE REACT BUILD (only in production) ───
+// ─── SERVE REACT BUILD (only when frontend not hosted separately) ───
 if (process.env.NODE_ENV === 'production' && !FRONTEND_URL) {
   const clientBuild = path.join(__dirname, '../client/dist');
   app.use(express.static(clientBuild));
@@ -64,18 +65,13 @@ if (process.env.NODE_ENV === 'production' && !FRONTEND_URL) {
 // ─── SOCKET.IO ───
 io.on('connection', (socket) => {
   console.log(`🔌 Client connected: ${socket.id}`);
-  socket.on('disconnect', () => {
-    console.log(`❌ Client disconnected: ${socket.id}`);
-  });
+  socket.on('disconnect', () => console.log(`❌ Disconnected: ${socket.id}`));
 });
 
-// ─── AUCTION EXPIRY CHECKER (runs every 30s) ───
+// ─── AUCTION EXPIRY CHECKER + AUTO-RESPAWN (every 30s) ───
 setInterval(async () => {
   try {
-    const expired = await Auction.find({
-      status: 'active',
-      endsAt: { $lte: new Date() }
-    });
+    const expired = await Auction.find({ status: 'active', endsAt: { $lte: new Date() } });
 
     for (const auction of expired) {
       auction.status = 'ended';
@@ -96,32 +92,40 @@ setInterval(async () => {
         winner: auction.winner,
         finalPrice: auction.currentPrice
       });
+      console.log(`🏁 Auction ended: ${auction.title} — Winner: ${auction.winner || 'none'}`);
 
-      console.log(`🏁 Auction ended: ${auction.title} — Winner: ${auction.winner}`);
+      // FIX 3: AUTO-RESPAWN — create a new auction from the pool
+      try {
+        const newAuction = await Auction.create(getRandomRespawnAuction());
+        io.emit('auction:new', newAuction);
+        console.log(`🔄 Respawned new auction: ${newAuction.title}`);
+      } catch (respawnErr) {
+        console.error('Respawn error:', respawnErr.message);
+      }
     }
   } catch (err) {
     console.error('Expiry check error:', err.message);
   }
 }, 30 * 1000);
 
+// ─── SEED ADMIN IF NONE EXISTS ───
+async function seedAdmin() {
+  const adminExists = await User.findOne({ isAdmin: true });
+  if (!adminExists) {
+    await User.create({ email: 'admin@bidvault.com', password: 'admin123', username: 'admin', isAdmin: true });
+    console.log('✅ Default admin created: admin@bidvault.com / admin123');
+  }
+}
+
 // ─── CONNECT & LISTEN ───
 const PORT = process.env.PORT || 5000;
 
-if (!mongoUri) {
-  console.error('❌ Missing MONGODB_URI in .env');
-  process.exit(1);
-}
+if (!mongoUri) { console.error('❌ Missing MONGODB_URI in .env'); process.exit(1); }
 
 mongoose.connect(mongoUri)
   .then(async () => {
     console.log('✅ Connected to MongoDB');
-    const adminResult = await ensureAdminUser();
-    logAdminBootstrapResult(adminResult);
-    server.listen(PORT, () => {
-      console.log(`🚀 BidVault server running at http://localhost:${PORT}`);
-    });
+    await seedAdmin();
+    server.listen(PORT, () => console.log(`🚀 BidVault running at http://localhost:${PORT}`));
   })
-  .catch(err => {
-    console.error('❌ MongoDB connection failed:', err.message);
-    process.exit(1);
-  });
+  .catch(err => { console.error('❌ MongoDB connection failed:', err.message); process.exit(1); });
